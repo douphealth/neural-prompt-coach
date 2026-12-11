@@ -45,6 +45,14 @@ export default function HistorySidebar({
     loadHistory();
   }, [isOpen, triggerRefresh]);
 
+  // Escape closes the drawer (keyboard and screen-reader users)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   const handleClearAll = () => {
     if (confirm('Are you sure you want to clear your entire analysis history?')) {
       localStorage.removeItem('promptgrade_history');
@@ -103,13 +111,16 @@ export default function HistorySidebar({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pg-history-title"
             className="fixed right-0 top-0 bottom-0 w-full sm:w-[400px] bg-card border-l border-border z-[101] shadow-2xl flex flex-col"
           >
             {/* Header */}
             <div className="p-4 border-b border-border flex items-center justify-between bg-secondary/30">
               <div className="flex items-center gap-2">
                 <History className="w-4.5 h-4.5 text-primary" />
-                <h3 className="font-display font-bold text-foreground text-sm">Scan Archives</h3>
+                <h3 id="pg-history-title" className="font-display font-bold text-foreground text-sm">Scan Archives</h3>
                 <span className="text-[10px] font-mono bg-secondary px-1.5 py-0.5 rounded text-muted-foreground">
                   {historyList.length} total
                 </span>
@@ -121,12 +132,15 @@ export default function HistorySidebar({
                     onClick={handleClearAll}
                     className="p-2 text-muted-foreground hover:text-destructive hover:bg-secondary rounded-lg transition-all"
                     title="Clear All History"
+                    aria-label="Clear all history"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}
                 <button
                   onClick={onClose}
+                  autoFocus
+                  aria-label="Close history"
                   className="p-2 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-lg transition-all"
                 >
                   <X className="w-4 h-4" />

@@ -3,7 +3,6 @@ import { CheckCircle, AlertTriangle, Loader2, ArrowLeft, ExternalLink, Copy } fr
 import { Link, useSearchParams } from 'react-router-dom';
 import { verifyCheckoutSession, type ApiError, type OrderInfo } from '@/lib/premium';
 import RestorePurchaseDialog from '@/components/RestorePurchaseDialog';
-import OperatorPackCard from '@/components/OperatorPackCard';
 
 type View =
   | { kind: 'verifying' }
@@ -183,7 +182,6 @@ export default function PaymentSuccess() {
           )}
         </div>
 
-        {view.kind === 'success' && <OperatorPackCard placement="payment-success" />}
       </div>
       <RestorePurchaseDialog open={restoreOpen} onOpenChange={setRestoreOpen} />
     </div>
