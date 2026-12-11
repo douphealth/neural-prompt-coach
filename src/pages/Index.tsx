@@ -10,7 +10,6 @@ import ModelMatchIndicator from '@/components/ModelMatchIndicator';
 import BlueprintSection from '@/components/BlueprintSection';
 import PremiumTeaser from '@/components/PremiumTeaser';
 import PremiumValueCard from '@/components/PremiumValueCard';
-import OperatorPackCard from '@/components/OperatorPackCard';
 import ScoringRubric from '@/components/ScoringRubric';
 import BlueprintTypingAssistant from '@/components/BlueprintTypingAssistant';
 import RestorePurchaseDialog from '@/components/RestorePurchaseDialog';
@@ -388,7 +387,6 @@ export default function Index() {
                     />
                   </div>
 
-                  <OperatorPackCard placement="result" />
 
                   {EMAIL_SERVICES && (
                     <Suspense fallback={null}>
