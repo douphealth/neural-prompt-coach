@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, BarChart, Bar } from 'recharts';
 import { LineChart, Sparkles, TrendingUp, AlertTriangle, CheckCircle, BarChart3, Zap, GraduationCap } from 'lucide-react';
-import type { HistoryItem } from './HistorySidebar';
+import { loadHistory, type HistoryItem } from '@/lib/history';
 
 interface AnalyticsDashboardProps {
   triggerRefresh: number;
@@ -11,22 +11,8 @@ interface AnalyticsDashboardProps {
 export default function AnalyticsDashboard({ triggerRefresh }: AnalyticsDashboardProps) {
   const [history, setHistory] = useState<HistoryItem[]>([]);
 
-  // Load history from localStorage
-  const loadHistory = () => {
-    try {
-      const stored = localStorage.getItem('promptgrade_history');
-      if (stored) {
-        setHistory(JSON.parse(stored).reverse()); // Chronological order
-      } else {
-        setHistory([]);
-      }
-    } catch {
-      setHistory([]);
-    }
-  };
-
   useEffect(() => {
-    loadHistory();
+    setHistory(loadHistory().reverse()); // Chronological order
   }, [triggerRefresh]);
 
   if (history.length === 0) {

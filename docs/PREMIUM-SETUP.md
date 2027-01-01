@@ -71,6 +71,10 @@ Then purge the Cloudflare cache for host `promptgrade.efficientgptprompts.com`. 
 - Secrets can stay; without the new code they are unused.
 - Stripe description: restore the old text in the Dashboard (old text is in `CHANGELOG-AGENTS.md` in the site folder).
 
-## Email features (off)
+## No email service, no Supabase
 
-The email report and the emailed blueprint used the Supabase project `lljhmrkbkfewuejwkkkk`, whose hostname no longer resolves (checked 2026-11-25). Both are off by default (`VITE_ENABLE_EMAIL_SERVICES` unset). The blueprint PDF downloads directly. Turn the flag on only after an email backend is restored.
+The app has no database and no accounts. Until January 2027 two features used a Supabase project that no longer exists. They were replaced:
+
+- The emailed report is now a file that the browser makes (`src/lib/report.ts`, `src/components/ReportDownload.tsx`).
+- The emailed blueprint is the PDF itself (`public/promptgrade-blueprint.pdf`), linked directly. No email address is asked for.
+- The scan history stays in the browser; the history drawer saves it to a file and loads it again (`src/lib/history.ts`).

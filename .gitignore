@@ -26,3 +26,4 @@ dist-ssr
 # Cloudflare Pages Functions local dev
 .wrangler
 .dev.vars
+.env

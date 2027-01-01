@@ -23,7 +23,7 @@ const K = {
   legacyState: 'promptgrade_legacy_state',
   usage: 'promptgrade_usage',
   legacyCount: 'promptgrade_count',
-  blueprintEmail: 'promptgrade_blueprint_email',
+  blueprintEmail: 'promptgrade_blueprint_email', // from the former email form; only removed now
 } as const;
 
 export type PremiumStatus = 'free' | 'premium' | 'legacy_grace';
@@ -83,6 +83,7 @@ export function getState() {
 
 // Keep other open tabs in sync (e.g. checkout finished in another tab).
 if (typeof window !== 'undefined') {
+  lsDel(K.blueprintEmail);
   window.addEventListener('storage', (e) => {
     if (e.key === K.license || e.key === K.legacyFlag) setState({ status: initialStatus() });
   });
@@ -201,10 +202,7 @@ export async function syncEntitlement(): Promise<void> {
 
 /** Opens the Stripe Payment Link (same tab, so Stripe returns the buyer to /payment-success). */
 export function startCheckout() {
-  const email = lsGet(K.blueprintEmail);
-  const url = new URL(PAYMENT_LINK_URL);
-  if (email) url.searchParams.set('prefilled_email', email);
-  window.location.assign(url.toString());
+  window.location.assign(PAYMENT_LINK_URL);
 }
 
 // ---------------------------------------------------------------------------
