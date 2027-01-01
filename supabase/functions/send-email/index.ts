@@ -38,31 +38,85 @@ const EMAIL_CSS = `
   .footer a { color: #10b981; text-decoration: none; font-weight: 600; }
 `;
 
+// This function sends mail from the PromptGrade domain to an address typed by a visitor, so
+// everything in the request is treated as foreign: only the app may call it, a caller and an
+// address get a few reports a day, and no text from the request can become markup or a link.
+const ALLOWED_ORIGINS = ["https://promptgrade.efficientgptprompts.com", "https://neural-prompt-coach.pages.dev"];
+const PREVIEW_ORIGIN = /^https:\/\/[a-z0-9-]+\.(?:gearup-flow-master|neural-prompt-coach)\.pages\.dev$/;
+const MAX_PROMPT = 8000;
+const MAX_REWRITE = 12000;
+
+const reply = (body: unknown, status: number) =>
+  new Response(JSON.stringify(body), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status });
+
+const escapeHtml = (value: unknown) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const withoutLinks = (value: unknown) =>
+  String(value ?? "").replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}\/)\S*/gi, "[link]");
+
+const score = (value: unknown) => Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
+
+const seen = new Map<string, number[]>();
+function tooMany(key: string, limit: number): boolean {
+  const now = Date.now();
+  const recent = (seen.get(key) || []).filter((t) => now - t < 24 * 60 * 60 * 1000);
+  if (recent.length >= limit) return true;
+  recent.push(now);
+  if (seen.size > 5000) seen.clear();
+  seen.set(key, recent);
+  return false;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const { email, prompt, result } = await req.json();
-
-    if (!email || !prompt || !result) {
-      throw new Error("Missing required fields: email, prompt, or result");
+    const origin = req.headers.get("origin") || "";
+    if (!ALLOWED_ORIGINS.includes(origin) && !PREVIEW_ORIGIN.test(origin)) {
+      return reply({ error: "This form can only be used from PromptGrade." }, 403);
     }
+
+    const body = await req.json().catch(() => null);
+    const email = typeof body?.email === "string" ? body.email.trim() : "";
+    const result = body?.result;
+    if (email.length > 254 || !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]{2,}$/.test(email)) {
+      return reply({ error: "Please enter a valid email address." }, 400);
+    }
+    if (typeof body?.prompt !== "string" || !body.prompt.trim() || !result || !Array.isArray(result.dimensions)) {
+      return reply({ error: "The report is incomplete. Please grade the prompt again." }, 400);
+    }
+
+    const prompt = withoutLinks(body.prompt.slice(0, MAX_PROMPT));
+    const rewrite = withoutLinks(String(result.rewrite ?? "").slice(0, MAX_REWRITE));
+    const overallScore = score(result.overallScore);
+    const grade = escapeHtml(String(result.grade ?? "").slice(0, 3));
+    const dimensions: { emoji: string; label: string; score: number }[] = result.dimensions
+      .slice(0, 12)
+      .map((d: Record<string, unknown> | null) => ({
+        emoji: escapeHtml(String(d?.emoji ?? "").slice(0, 8)),
+        label: escapeHtml(withoutLinks(d?.label).slice(0, 60)),
+        score: score(d?.score),
+      }));
 
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     if (!resendApiKey) {
-      console.warn("RESEND_API_KEY is not defined. Simulating successful email sequence dispatch in sandbox.");
-      return new Response(JSON.stringify({ success: true, message: "Sandbox Mode: Email sequence triggered successfully!" }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
-      });
+      // Nothing is sent without a key, so the visitor must not read that it was.
+      console.warn("RESEND_API_KEY is not defined. No email was sent.");
+      return reply({ error: "Email is not available right now." }, 503);
+    }
+
+    const caller = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+    if (tooMany(`to:${email.toLowerCase()}`, 2) || tooMany(`ip:${caller}`, 5)) {
+      return reply({ error: "Too many reports for today. Please try again tomorrow." }, 429);
     }
 
     // Helper to extract a topic
     const words = prompt.split(/\s+/);
     const topicWords = words.filter((w: string) => w.length > 3 && !['write', 'create', 'make', 'about', 'that', 'this', 'with', 'from', 'have', 'will', 'would', 'could', 'should', 'please', 'help'].includes(w.toLowerCase()));
-    const topic = topicWords.slice(0, 3).join(' ') || 'your request';
+    const topic = escapeHtml(topicWords.slice(0, 3).join(' ').slice(0, 80)) || 'your request';
 
     // ----------------------------------------------------
     // EMAIL 1 TEMPLATE: Immediate Prompt Audit Report
@@ -87,11 +141,11 @@ serve(async (req) => {
               <p class="lead">We analyzed your prompt about "<strong>${topic}</strong>". Here is your detailed analysis and engineered optimization.</p>
               
               <div class="badge-container">
-                <div class="badge">PES™ ${result.overallScore} / ${result.grade}</div>
+                <div class="badge">PES™ ${overallScore} / ${grade}</div>
               </div>
 
               <div class="stats-grid">
-                ${result.dimensions.map((d: any) => `
+                ${dimensions.map((d) => `
                   <div class="stat-row">
                     <div class="stat-label">${d.emoji} ${d.label}</div>
                     <div class="stat-val">${d.score}/100</div>
@@ -101,12 +155,12 @@ serve(async (req) => {
 
               <div class="panel panel-original">
                 <div class="panel-title panel-title-orig">Original Prompt</div>
-                <div class="panel-body">${prompt}</div>
+                <div class="panel-body">${escapeHtml(prompt)}</div>
               </div>
 
               <div class="panel panel-optimized">
                 <div class="panel-title panel-title-opt">Engineered Rewrite</div>
-                <div class="panel-body">${result.rewrite}</div>
+                <div class="panel-body">${escapeHtml(rewrite)}</div>
               </div>
 
               <div class="button-container">
@@ -218,7 +272,7 @@ serve(async (req) => {
 
     // Dispatch requests to Resend using Deno fetch
     const sendEmail = async (subject: string, html: string, scheduledAt?: string) => {
-      const payload: any = {
+      const payload: Record<string, unknown> = {
         from: "PromptGrade™ <coach@promptgrade.efficientgptprompts.com>",
         to: [email],
         subject: subject,
@@ -247,17 +301,17 @@ serve(async (req) => {
     };
 
     // 1. Dispatch Audit Report (Instant)
-    console.log(`Dispatching instant audit report to: ${email}`);
-    const email1Result = await sendEmail(`Your Prompt Audit Report (Score: ${result.overallScore}/100)`, email1Html);
+    console.log("Dispatching instant audit report");
+    const email1Result = await sendEmail(`Your Prompt Audit Report (Score: ${overallScore}/100)`, email1Html);
 
     // 2. Schedule Day 2 Lesson (24 hours later)
     const day2Date = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    console.log(`Scheduling Day 2 Lesson to: ${email} at ${day2Date}`);
+    console.log(`Scheduling Day 2 Lesson at ${day2Date}`);
     const email2Result = await sendEmail("Prompt Blueprint: 3 Elements to Double Your AI Performance", email2Html, day2Date);
 
     // 3. Schedule Day 3 Lesson (48 hours later)
     const day3Date = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
-    console.log(`Scheduling Day 3 Lesson to: ${email} at ${day3Date}`);
+    console.log(`Scheduling Day 3 Lesson at ${day3Date}`);
     const email3Result = await sendEmail("Prompt Chaining: Build Sequential AI Pipelines", email3Html, day3Date);
 
     return new Response(
@@ -273,12 +327,6 @@ serve(async (req) => {
     );
   } catch (error) {
     console.error("Deno execution error:", error);
-    return new Response(
-      JSON.stringify({ error: error.message }),
-      {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 500,
-      }
-    );
+    return reply({ error: "The report could not be sent. Please try again later." }, 500);
   }
 });
