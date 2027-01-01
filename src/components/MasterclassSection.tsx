@@ -171,7 +171,7 @@ const PATTERNS: Pattern[] = [
     explanation: 'Optimizes how external knowledge retrieved via semantic search (RAG) is structured inside the prompt context. It maps chunks of document data with strict IDs, scores, and relevance metrics to prevent document overload.',
     template: 'You are an expert system. Refer strictly to the semantic documentation chunks provided inside the <knowledge_base> tags to answer the user inquiry: "[INSERT INQUIRY]".\n\n<knowledge_base>\nChunk 1 (Relevance: 98%):\n[PASTE CHUNK]\n\nChunk 2 (Relevance: 82%):\n[PASTE CHUNK]\n</knowledge_base>\n\nIf the answer is not found in the chunks, state "INSUFFICIENT_KNOWLEDGE".',
     beforeExample: 'Search our docs and tell me how to handle billing.',
-    afterExample: 'Referencing <knowledge_base> Chunk 1: To configure Stripe webhook integrations, you must invoke the supabase payment creation edge function...',
+    afterExample: 'Referencing <knowledge_base> Chunk 1: To configure Stripe webhook integrations, you must first create a webhook endpoint in the dashboard...',
     proTip: 'Always include the "INSUFFICIENT_KNOWLEDGE" fallback instruction to prevent the LLM from making up false answers when docs are silent.'
   }
 ];

@@ -13,9 +13,9 @@ import PremiumValueCard from '@/components/PremiumValueCard';
 import ScoringRubric from '@/components/ScoringRubric';
 import BlueprintTypingAssistant from '@/components/BlueprintTypingAssistant';
 import RestorePurchaseDialog from '@/components/RestorePurchaseDialog';
-import type { HistoryItem } from '@/components/HistorySidebar';
 import { usePremium } from '@/hooks/usePremium';
 import { toast } from '@/hooks/use-toast';
+import { addToHistory, type HistoryItem } from '@/lib/history';
 import { FREE_DAILY_LIMIT, LEGACY_GRACE_UNTIL, PREMIUM_PRICE_LABEL, getUsageToday, recordUsage } from '@/lib/premium';
 
 // Heavy or secondary panels load on demand to keep the first load small on mobile.
@@ -26,12 +26,8 @@ const PromptChainsBuilder = lazy(() => import('@/components/PromptChainsBuilder'
 const MasterclassSection = lazy(() => import('@/components/MasterclassSection'));
 const AnalyticsDashboard = lazy(() => import('@/components/AnalyticsDashboard'));
 const HistorySidebar = lazy(() => import('@/components/HistorySidebar'));
-const BlueprintCapture = lazy(() => import('@/components/BlueprintCapture'));
-const EmailReportSection = lazy(() => import('@/components/EmailReportSection'));
+const ReportDownload = lazy(() => import('@/components/ReportDownload'));
 
-// The email report and the emailed blueprint need the Supabase project, which is not
-// reachable at the moment. Turn on with VITE_ENABLE_EMAIL_SERVICES=true once it is.
-const EMAIL_SERVICES = import.meta.env.VITE_ENABLE_EMAIL_SERVICES === 'true';
 const BLUEPRINT_URL = '/promptgrade-blueprint.pdf';
 
 type TabId = 'scanner' | 'chains' | 'library' | 'masterclass' | 'analytics';
@@ -66,11 +62,11 @@ export default function Index() {
   const [activeTab, setActiveTab] = useState<TabId>('scanner');
   const [prompt, setPrompt] = useState('');
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [scannedPrompt, setScannedPrompt] = useState('');
   const [usedToday, setUsedToday] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
-  const [isBlueprintOpen, setIsBlueprintOpen] = useState(false);
   const [isRestoreOpen, setIsRestoreOpen] = useState(false);
 
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -99,17 +95,11 @@ export default function Index() {
     setTimeout(() => {
       const analysis = analyzePrompt(trimmed);
       setResult(analysis);
+      setScannedPrompt(trimmed);
       setUsedToday(isPremium ? getUsageToday() : recordUsage());
 
-      try {
-        const historyLogs = localStorage.getItem('promptgrade_history');
-        const parsedLogs = historyLogs ? JSON.parse(historyLogs) : [];
-        const newItem: HistoryItem = { id: String(Date.now()), prompt: trimmed, timestamp: Date.now(), result: analysis };
-        localStorage.setItem('promptgrade_history', JSON.stringify([newItem, ...parsedLogs].slice(0, 50)));
-        setRefreshTrigger((prev) => prev + 1);
-      } catch {
-        /* history is optional */
-      }
+      addToHistory(trimmed, analysis);
+      setRefreshTrigger((prev) => prev + 1);
 
       setIsAnalyzing(false);
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
@@ -130,6 +120,7 @@ export default function Index() {
     setPrompt(item.prompt);
     // Re-score with the current engine so old history items show current, explained scores.
     setResult(analyzePrompt(item.prompt));
+    setScannedPrompt(item.prompt);
     setActiveTab('scanner');
   };
 
@@ -302,24 +293,14 @@ export default function Index() {
 
               {!result && (
                 <div className="flex flex-col items-center justify-center gap-4">
-                  {EMAIL_SERVICES ? (
-                    <button
-                      onClick={() => setIsBlueprintOpen(true)}
-                      className="inline-flex items-center gap-2.5 bg-secondary/40 hover:bg-secondary/70 border border-primary/30 hover:border-primary/60 text-foreground px-5 py-2.5 rounded-xl text-xs font-display font-bold transition-all"
-                    >
-                      <FileText className="w-4 h-4 text-primary" aria-hidden />
-                      Download the free 13-page PromptGrade Blueprint (PDF)
-                    </button>
-                  ) : (
-                    <a
-                      href={BLUEPRINT_URL}
-                      download="PromptGrade-Blueprint.pdf"
-                      className="inline-flex items-center gap-2.5 bg-secondary/40 hover:bg-secondary/70 border border-primary/30 hover:border-primary/60 text-foreground px-5 py-2.5 rounded-xl text-xs font-display font-bold transition-all"
-                    >
-                      <FileText className="w-4 h-4 text-primary" aria-hidden />
-                      Download the free 13-page PromptGrade Blueprint (PDF)
-                    </a>
-                  )}
+                  <a
+                    href={BLUEPRINT_URL}
+                    download="PromptGrade-Blueprint.pdf"
+                    className="inline-flex items-center gap-2.5 bg-secondary/40 hover:bg-secondary/70 border border-primary/30 hover:border-primary/60 text-foreground px-5 py-2.5 rounded-xl text-xs font-display font-bold transition-all"
+                  >
+                    <FileText className="w-4 h-4 text-primary" aria-hidden />
+                    Download the free 13-page PromptGrade Blueprint (PDF)
+                  </a>
                   <button
                     onClick={() => setActiveTab('library')}
                     className="flex items-center justify-center gap-2 text-muted-foreground hover:text-foreground text-xs font-mono"
@@ -379,7 +360,7 @@ export default function Index() {
 
                   <div className="glass-card rounded-2xl p-6 shadow-sm">
                     <PromptRewrite
-                      original={prompt}
+                      original={scannedPrompt}
                       rewrite={result.rewrite}
                       originalScore={result.overallScore}
                       rewriteScore={result.rewriteScore}
@@ -387,12 +368,9 @@ export default function Index() {
                     />
                   </div>
 
-
-                  {EMAIL_SERVICES && (
-                    <Suspense fallback={null}>
-                      <EmailReportSection prompt={prompt} result={result} />
-                    </Suspense>
-                  )}
+                  <Suspense fallback={null}>
+                    <ReportDownload prompt={scannedPrompt} result={result} />
+                  </Suspense>
 
                   <div className="glass-card rounded-2xl p-6 shadow-sm">
                     <Suspense fallback={<PanelFallback />}>
@@ -470,7 +448,6 @@ export default function Index() {
             triggerRefresh={refreshTrigger}
           />
         )}
-        {EMAIL_SERVICES && isBlueprintOpen && <BlueprintCapture open={isBlueprintOpen} onClose={() => setIsBlueprintOpen(false)} />}
       </Suspense>
 
       <RestorePurchaseDialog open={isRestoreOpen} onOpenChange={setIsRestoreOpen} />

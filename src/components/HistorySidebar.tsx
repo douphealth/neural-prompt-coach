@@ -1,15 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, type ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { History, Trash2, X, ChevronRight, Zap, AlertCircle, Copy, Check } from 'lucide-react';
+import { History, Trash2, X, ChevronRight, Copy, Check, Download, Upload } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
-import type { AnalysisResult } from '@/lib/promptAnalyzer';
-
-export interface HistoryItem {
-  id: string;
-  prompt: string;
-  timestamp: number;
-  result: AnalysisResult;
-}
+import { dayStamp, downloadText } from '@/lib/download';
+import { HISTORY_KEY, HISTORY_LIMIT, exportHistory, importHistory, loadHistory, removeFromHistory, type HistoryItem } from '@/lib/history';
 
 interface HistorySidebarProps {
   isOpen: boolean;
@@ -26,23 +20,10 @@ export default function HistorySidebar({
 }: HistorySidebarProps) {
   const [historyList, setHistoryList] = useState<HistoryItem[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Load history from localStorage
-  const loadHistory = () => {
-    try {
-      const stored = localStorage.getItem('promptgrade_history');
-      if (stored) {
-        setHistoryList(JSON.parse(stored));
-      } else {
-        setHistoryList([]);
-      }
-    } catch {
-      setHistoryList([]);
-    }
-  };
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    loadHistory();
+    setHistoryList(loadHistory());
   }, [isOpen, triggerRefresh]);
 
   // Escape closes the drawer (keyboard and screen-reader users)
@@ -55,7 +36,7 @@ export default function HistorySidebar({
 
   const handleClearAll = () => {
     if (confirm('Are you sure you want to clear your entire analysis history?')) {
-      localStorage.removeItem('promptgrade_history');
+      localStorage.removeItem(HISTORY_KEY);
       setHistoryList([]);
       toast({
         title: 'History Cleared',
@@ -64,10 +45,39 @@ export default function HistorySidebar({
     }
   };
 
+  const handleExport = () => {
+    const name = `PromptGrade-history-${dayStamp()}.json`;
+    downloadText(name, exportHistory(), 'application/json');
+    toast({ title: 'History saved', description: `${name} is in your downloads. Load it here on another device.` });
+  };
+
+  const handleImport = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 20_000_000) throw new Error('This file is too big for a PromptGrade history.');
+      const { added } = importHistory(await file.text());
+      setHistoryList(loadHistory());
+      toast({
+        title: added ? `${added} ${added === 1 ? 'scan' : 'scans'} added` : 'Nothing new in this file',
+        description: `This browser keeps your newest ${HISTORY_LIMIT} scans.`,
+      });
+    } catch (error) {
+      toast({
+        title: 'History not loaded',
+        description: error instanceof Error ? error.message : 'The file could not be read.',
+        variant: 'destructive',
+      });
+    } finally {
+      input.value = ''; // so that the same file can be chosen again
+    }
+  };
+
   const handleDeleteItem = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     const updated = historyList.filter(item => item.id !== id);
-    localStorage.setItem('promptgrade_history', JSON.stringify(updated));
+    removeFromHistory(id);
     setHistoryList(updated);
     toast({
       title: 'Item Deleted',
@@ -127,6 +137,25 @@ export default function HistorySidebar({
               </div>
 
               <div className="flex items-center gap-1">
+                <input ref={fileRef} type="file" accept=".json,application/json" onChange={handleImport} className="hidden" aria-label="History file" />
+                <button
+                  onClick={() => fileRef.current?.click()}
+                  className="p-2 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-lg transition-all"
+                  title="Load history from a file"
+                  aria-label="Load history from a file"
+                >
+                  <Upload className="w-4 h-4" />
+                </button>
+                {historyList.length > 0 && (
+                  <button
+                    onClick={handleExport}
+                    className="p-2 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-lg transition-all"
+                    title="Save history to a file"
+                    aria-label="Save history to a file"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                )}
                 {historyList.length > 0 && (
                   <button
                     onClick={handleClearAll}
@@ -174,7 +203,7 @@ export default function HistorySidebar({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-0.5 transition-opacity [@media(hover:hover)]:opacity-0 group-hover:!opacity-100 focus-within:!opacity-100">
                       <button
                         onClick={(e) => handleCopyPrompt(item.prompt, item.id, e)}
                         className="p-1.5 text-muted-foreground hover:text-primary hover:bg-secondary rounded"
@@ -210,7 +239,7 @@ export default function HistorySidebar({
                   <History className="w-8 h-8 text-muted-foreground/30 animate-pulse" />
                   <h4 className="font-display font-bold text-foreground text-sm">No Scans Recorded</h4>
                   <p className="text-xs text-muted-foreground max-w-[200px] leading-relaxed">
-                    Paste a prompt in the Scanner tab and hit "Analyze My Prompt" to compile history logs.
+                    Paste a prompt in the Scanner tab and press "Scan Prompt". Each scored prompt is kept here.
                   </p>
                 </div>
               )}
