@@ -17,7 +17,12 @@ serve(async (req) => {
       apiVersion: "2025-08-27.basil",
     });
 
-    const origin = req.headers.get("origin") || "https://promptgrade.efficientgptprompts.com";
+    // After paying, the buyer goes back to PromptGrade only. The Origin header is chosen by the
+    // caller, so an unknown one must not become the address a real Stripe page returns to.
+    const asked = req.headers.get("origin") || "";
+    const known = asked === "https://neural-prompt-coach.pages.dev" ||
+      /^https:\/\/[a-z0-9-]+\.(?:gearup-flow-master|neural-prompt-coach)\.pages\.dev$/.test(asked);
+    const origin = known ? asked : "https://promptgrade.efficientgptprompts.com";
 
     // Guest checkout - no auth required
     const session = await stripe.checkout.sessions.create({
